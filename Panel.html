@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<style>
+  :root{
+    --tinta:#1B2A2E; --suave:#5E6B6E; --linea:#D6D9D3;
+    --fondo:#FAFAF8; --verde:#1F6F4A; --alerta:#B4720E;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; padding:20px 22px 26px; background:var(--fondo); color:var(--tinta);
+    font-family:"Google Sans",Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;
+    font-size:14px; line-height:1.5;
+  }
+  h2{margin:0 0 4px; font-size:17px; font-weight:600}
+  .sub{color:var(--suave); font-size:13px; margin:0 0 18px}
+  .mono{font-family:"Roboto Mono",ui-monospace,Menlo,monospace}
+
+  .paso{
+    border:1px solid var(--linea); border-radius:10px;
+    padding:14px 15px; margin-bottom:12px; background:#fff;
+  }
+  .paso h3{margin:0 0 7px; font-size:14px; font-weight:600; display:flex; align-items:center; gap:8px}
+  .num{
+    width:21px; height:21px; border-radius:50%; background:var(--tinta); color:#fff;
+    font-size:12px; display:inline-flex; align-items:center; justify-content:center; flex-shrink:0;
+  }
+  .num.ok{background:var(--verde)}
+  .num.falta{background:var(--alerta)}
+  .paso p{margin:0; color:var(--suave); font-size:13px}
+  .paso ol{margin:8px 0 0; padding-left:20px; color:var(--suave); font-size:13px}
+  .paso ol li{margin-bottom:4px}
+
+  input[type=text]{
+    width:100%; padding:9px 11px; border:1px solid var(--linea); border-radius:8px;
+    font-family:inherit; font-size:14px; margin-top:8px; color:var(--tinta);
+  }
+  button{
+    padding:9px 15px; border-radius:8px; border:1px solid var(--tinta);
+    background:var(--tinta); color:#fff; font-family:inherit; font-size:13.5px;
+    font-weight:500; cursor:pointer; margin-top:10px;
+  }
+  button.lineal{background:transparent; color:var(--tinta)}
+  button:disabled{opacity:.5; cursor:default}
+
+  .link-caja{
+    margin-top:10px; padding:10px 12px; background:#F0F1EE; border-radius:8px;
+    font-family:"Roboto Mono",monospace; font-size:11px; word-break:break-all;
+    color:var(--suave); max-height:66px; overflow:auto;
+  }
+  #qr{ text-align:center; margin:14px 0 4px }
+  #qr canvas{ border:8px solid #fff; border-radius:10px; box-shadow:0 1px 4px rgba(0,0,0,.12) }
+  .pie{font-size:12px; color:var(--suave); text-align:center; margin-top:6px}
+  .aviso{
+    background:#FDF4E3; border:1px solid #E8D4A8; color:#7A5410;
+    border-radius:8px; padding:11px 13px; font-size:13px; margin-bottom:12px;
+  }
+  .cargando{text-align:center; color:var(--suave); padding:40px 0}
+</style>
+</head>
+<body>
+
+<div id="contenido" class="cargando">Cargando…</div>
+
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
+<script>
+function esc(s){
+  return String(s == null ? '' : s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+google.script.run.withSuccessHandler(pintar).withFailureHandler(function(e){
+  document.getElementById('contenido').innerHTML =
+    '<div class="aviso">No se pudo leer la configuración: ' + esc(e.message) + '</div>';
+}).datosDelPanel();
+
+function pintar(d){
+  var c = document.getElementById('contenido');
+  c.className = '';
+
+  var html = '<h2>Conectar un celular</h2>' +
+             '<p class="sub">Todo lo que necesita quien va a escanear está en este panel.</p>';
+
+  /* ---- paso 1: nombre de la empresa ---- */
+  html +=
+    '<div class="paso">' +
+      '<h3><span class="num ' + (d.empresa ? 'ok' : 'falta') + '">1</span> Nombre del negocio</h3>' +
+      '<p>Es lo que se ve arriba en la app, en el celular de cada persona.</p>' +
+      '<input type="text" id="empresa" value="' + esc(d.empresa) + '" placeholder="Ej: Distribuidora San Pedro">' +
+      '<button id="btnEmpresa">Guardar nombre</button>' +
+      '<span id="okEmpresa" style="margin-left:10px;color:#1F6F4A;font-size:13px"></span>' +
+    '</div>';
+
+  /* ---- paso 2: publicar ---- */
+  if(!d.publicada){
+    html +=
+      '<div class="paso">' +
+        '<h3><span class="num falta">2</span> Publicar esta hoja</h3>' +
+        '<p>Falta este paso. Sin él los celulares no pueden conectarse.</p>' +
+        '<ol>' +
+          '<li>Arriba a la derecha: <b>Implementar → Nueva implementación</b></li>' +
+          '<li>Toca el engranaje y elige <b>Aplicación web</b></li>' +
+          '<li>Ejecutar como: <b>Yo</b></li>' +
+          '<li>Quién tiene acceso: <b>Cualquier usuario</b></li>' +
+          '<li><b>Implementar</b>, y acepta los permisos que pida Google</li>' +
+        '</ol>' +
+        '<p style="margin-top:9px">Cuando termines, cierra y vuelve a abrir este panel.</p>' +
+        '<button class="lineal" onclick="google.script.run.withSuccessHandler(pintar).datosDelPanel()">Ya lo hice, revisar</button>' +
+      '</div>';
+    c.innerHTML = html;
+    enganchar();
+    return;
+  }
+
+  html +=
+    '<div class="paso">' +
+      '<h3><span class="num ok">2</span> Hoja publicada</h3>' +
+      '<p>Listo. Hay ' + d.productos + ' producto' + (d.productos === 1 ? '' : 's') + ' cargados.</p>' +
+    '</div>';
+
+  /* ---- paso 3: invitación ---- */
+  html +=
+    '<div class="paso">' +
+      '<h3><span class="num ok">3</span> Invitar al celular</h3>' +
+      '<p>Escanea este código con la cámara del celular, o manda el link por WhatsApp. Quien lo abra queda conectado solo: no tiene que escribir claves ni direcciones.</p>' +
+      '<div id="qr"></div>' +
+      '<div class="pie">Apunta la cámara del celular a este código</div>' +
+      '<div class="link-caja" id="link">' + esc(d.invitacion) + '</div>' +
+      '<button id="btnCopiar">Copiar el link</button>' +
+      '<span id="okCopiar" style="margin-left:10px;color:#1F6F4A;font-size:13px"></span>' +
+    '</div>' +
+    '<div class="aviso">Este link lleva la llave de tu inventario adentro. Mándalo solo a la gente de tu equipo.</div>';
+
+  c.innerHTML = html;
+  enganchar();
+
+  if(window.QRCode && d.invitacion){
+    var lienzo = document.createElement('canvas');
+    document.getElementById('qr').appendChild(lienzo);
+    QRCode.toCanvas(lienzo, d.invitacion, { width: 210, margin: 1,
+      color: { dark: '#1B2A2E', light: '#FFFFFF' } }, function(err){
+      if(err) document.getElementById('qr').innerHTML =
+        '<p style="color:#5E6B6E;font-size:13px">No se pudo dibujar el código. Usa el link de abajo.</p>';
+    });
+  }
+}
+
+function enganchar(){
+  var be = document.getElementById('btnEmpresa');
+  if(be) be.onclick = function(){
+    var v = document.getElementById('empresa').value;
+    be.disabled = true;
+    google.script.run.withSuccessHandler(function(r){
+      be.disabled = false;
+      document.getElementById('okEmpresa').textContent = r.ok ? 'Guardado' : (r.error || '');
+      setTimeout(function(){ document.getElementById('okEmpresa').textContent = ''; }, 2500);
+    }).guardarEmpresa(v);
+  };
+
+  var bc = document.getElementById('btnCopiar');
+  if(bc) bc.onclick = function(){
+    var txt = document.getElementById('link').textContent;
+    var ok = document.getElementById('okCopiar');
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(txt).then(function(){
+        ok.textContent = 'Copiado';
+        setTimeout(function(){ ok.textContent = ''; }, 2500);
+      }).catch(seleccionar);
+    } else seleccionar();
+
+    function seleccionar(){
+      var r = document.createRange();
+      r.selectNodeContents(document.getElementById('link'));
+      var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+      ok.textContent = 'Selecciónalo y copia con Ctrl+C';
+    }
+  };
+}
+</script>
+</body>
+</html>

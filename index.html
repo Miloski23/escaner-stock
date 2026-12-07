@@ -317,6 +317,33 @@ let ultimoCodigo = { valor: '', cuando: 0 };
 const INTERVALO_LECTURA = 120;   // ms entre revisiones de la imagen
 const CATALOGO_VENCE = 180000;   // 3 min antes de refrescar solo
 
+/* ------------------------------------------------------------
+   INVITACIÓN
+   La hoja genera un link con la conexión adentro, en el trozo
+   después del #. Ese trozo nunca sale del navegador: no viaja
+   a ningún servidor. Quien abre el link queda conectado.
+   ------------------------------------------------------------ */
+function leerInvitacion(texto){
+  try{
+    const fuente = texto || window.location.hash || '';
+    const m = fuente.match(/[#&?]c=([A-Za-z0-9_-]+)/);
+    const crudo = m ? m[1] : (/^[A-Za-z0-9_-]{40,}$/.test(fuente.trim()) ? fuente.trim() : null);
+    if(!crudo) return null;
+
+    let b64 = crudo.replace(/-/g, '+').replace(/_/g, '/');
+    while(b64.length % 4) b64 += '=';
+    const d = JSON.parse(decodeURIComponent(escape(atob(b64))));
+    if(!d.u || !d.t) return null;
+    return { url: String(d.u), token: String(d.t) };
+  }catch(e){ return null; }
+}
+
+function limpiarHash(){
+  try{
+    history.replaceState(null, '', window.location.pathname + window.location.search);
+  }catch(e){ window.location.hash = ''; }
+}
+
 /* ---------- memoria del dispositivo ---------- */
 function cargarCfg(){
   try{
@@ -792,32 +819,61 @@ function abrirAjustes(){
     '<h2>Ajustes</h2>' +
     '<div class="campo"><label for="aUsuario">Tu nombre</label>' +
     '<input id="aUsuario" placeholder="Ej: Milovan" value="' + escapar(cfg.usuario) + '" autocomplete="off"></div>' +
-    '<div class="campo"><label for="aUrl">Dirección del servidor</label>' +
-    '<input id="aUrl" class="num" value="' + escapar(cfg.url) + '" autocomplete="off"></div>' +
-    '<div class="campo"><label for="aToken">Token</label>' +
-    '<input id="aToken" class="num" value="' + escapar(cfg.token) + '" autocomplete="off"></div>' +
+
+    '<div class="campo"><label for="aLink">Cambiar de inventario</label>' +
+    '<input id="aLink" placeholder="Pega otro link de invitación" autocomplete="off"></div>' +
+    '<p class="delta" style="margin-top:6px;font-size:12px">Conectado a: <b>' +
+      escapar(nombreEmpresa || 'sin confirmar') + '</b>' +
+      (cfg.token ? '' : ' · este celular no tiene invitación') + '</p>' +
+
     '<div class="acciones" style="margin-top:18px">' +
     '<button class="accion sal" id="aProbar">Probar conexión</button>' +
     '<button class="accion ent" id="aGuardar">Guardar</button></div>' +
+    '<button class="cerrar" id="btnAvanzado">Ver datos de conexión</button>' +
+    '<div id="avanzado" hidden>' +
+      '<div class="campo"><label for="aUrl">Dirección del servidor</label>' +
+      '<input id="aUrl" class="num" value="' + escapar(cfg.url) + '" autocomplete="off"></div>' +
+      '<div class="campo"><label for="aToken">Clave de acceso</label>' +
+      '<input id="aToken" class="num" value="' + escapar(cfg.token) + '" autocomplete="off"></div>' +
+    '</div>' +
     '<button class="cerrar" id="btnCerrar">Cerrar</button>';
+
+  ficha.querySelector('#btnAvanzado').onclick = (ev) => {
+    const caja = ficha.querySelector('#avanzado');
+    caja.hidden = !caja.hidden;
+    ev.target.textContent = caja.hidden ? 'Ver datos de conexión' : 'Ocultar datos de conexión';
+  };
 
   ficha.querySelector('#aGuardar').onclick = () => {
     cfg.usuario = ficha.querySelector('#aUsuario').value.trim();
-    cfg.url = ficha.querySelector('#aUrl').value.trim();
-    cfg.token = ficha.querySelector('#aToken').value.trim();
+
+    const pegado = ficha.querySelector('#aLink').value.trim();
+    if(pegado){
+      const inv = leerInvitacion(pegado);
+      if(!inv){ avisar('Ese link no parece una invitación válida', true); return; }
+      cfg.url = inv.url; cfg.token = inv.token;
+    } else {
+      cfg.url = ficha.querySelector('#aUrl').value.trim();
+      cfg.token = ficha.querySelector('#aToken').value.trim();
+    }
+
     guardarCfg();
     cerrarFicha();
     avisar('Ajustes guardados');
-    productos = [];
+    productos = []; catalogoAl = 0;
     saludar();
+    precargar(true);
   };
+
   ficha.querySelector('#aProbar').onclick = async (ev) => {
     const b = ev.target; b.disabled = true; b.textContent = 'Probando…';
-    const urlPrueba = ficha.querySelector('#aUrl').value.trim();
+    const pegado = ficha.querySelector('#aLink').value.trim();
+    const inv = pegado ? leerInvitacion(pegado) : null;
+    const urlPrueba = inv ? inv.url : ficha.querySelector('#aUrl').value.trim();
     try{
       const r = await fetch(urlPrueba + '?accion=ping', { redirect: 'follow' });
       const d = await r.json();
-      avisar(d.ok ? 'Conexión correcta · ' + (d.empresa || '') : 'Respondió pero con error');
+      avisar(d.ok ? 'Conexión correcta · ' + (d.empresa || '') : 'Respondió pero con error', !d.ok);
     }catch(e){
       avisar('No se pudo conectar con esa dirección', true);
     }
@@ -827,30 +883,46 @@ function abrirAjustes(){
   document.getElementById('telon').classList.add('abierto');
 }
 
-/* Primera vez en este celular: pide el nombre y, si falta, el token. */
-function primeraVez(){
+/* ------------------------------------------------------------
+   BIENVENIDA
+   Dos situaciones: o el celular llegó con invitación (y entonces
+   solo falta el nombre), o llegó en blanco (y hay que pedirle
+   el link a quien administra el inventario).
+   ------------------------------------------------------------ */
+function bienvenida(){
   abierto = { ajustes: true };
-  const faltaToken = !cfg.token;
+  const conectado = !!cfg.token;
   const ficha = document.getElementById('ficha');
-  ficha.innerHTML =
-    '<h2>Configura este celular</h2>' +
-    '<p class="cod-grande">Se guarda solo en este equipo. Lo haces una vez.</p>' +
-    '<div class="campo"><label for="pNombre">Tu nombre</label>' +
-    '<input id="pNombre" placeholder="Ej: Milovan" value="' + escapar(cfg.usuario) + '" autocomplete="off"></div>' +
-    (faltaToken
-      ? '<div class="campo"><label for="pToken">Token de acceso</label>' +
-        '<input id="pToken" class="num" placeholder="stk_…" autocomplete="off"></div>'
-      : '') +
-    '<div class="acciones" style="margin-top:18px">' +
-    '<button class="accion ent" id="pListo" style="grid-column:1 / -1">Empezar</button></div>';
+
+  ficha.innerHTML = conectado
+    ? '<h2>Casi listo</h2>' +
+      '<p class="cod-grande">Este celular ya quedó conectado al inventario' +
+      (nombreEmpresa ? ' de <b>' + escapar(nombreEmpresa) + '</b>' : '') + '.</p>' +
+      '<div class="campo"><label for="pNombre">¿Cómo te llamas?</label>' +
+      '<input id="pNombre" placeholder="Ej: Milovan" value="' + escapar(cfg.usuario) + '" autocomplete="off"></div>' +
+      '<p class="delta" style="margin-top:9px">Queda guardado en este equipo y se anota en cada movimiento, para saber quién movió qué.</p>' +
+      '<div class="acciones" style="margin-top:16px">' +
+      '<button class="accion ent" id="pListo" style="grid-column:1 / -1">Empezar</button></div>'
+
+    : '<h2>Control de stock</h2>' +
+      '<p class="cod-grande">Escanea el código de barras de un producto y ajusta cuánto hay en bodega.</p>' +
+      '<p class="delta" style="margin:16px 0 0">Para empezar necesitas la invitación del inventario. Quien lo administra la saca desde la hoja de cálculo, en el menú <b>⚙ Escáner → Conectar un celular</b>, y te manda un código QR o un link.</p>' +
+      '<div class="campo" style="margin-top:16px"><label for="pLink">Pega acá el link de invitación</label>' +
+      '<input id="pLink" placeholder="https://…/#c=…" autocomplete="off"></div>' +
+      '<div class="campo"><label for="pNombre">Tu nombre</label>' +
+      '<input id="pNombre" placeholder="Ej: Milovan" value="' + escapar(cfg.usuario) + '" autocomplete="off"></div>' +
+      '<div class="acciones" style="margin-top:16px">' +
+      '<button class="accion ent" id="pListo" style="grid-column:1 / -1">Conectar</button></div>' +
+      '<p class="delta" style="margin-top:12px;font-size:12px">Si te mandaron un código QR, apúntale con la cámara normal del celular: te va a abrir esta app ya conectada.</p>';
 
   ficha.querySelector('#pListo').onclick = async (ev) => {
     const n = ficha.querySelector('#pNombre').value.trim();
     if(!n){ avisar('Escribe tu nombre', true); return; }
-    if(faltaToken){
-      const t = ficha.querySelector('#pToken').value.trim();
-      if(!t){ avisar('Pega el token que te pasaron', true); return; }
-      cfg.token = t;
+
+    if(!conectado){
+      const inv = leerInvitacion(ficha.querySelector('#pLink').value);
+      if(!inv){ avisar('Ese link no parece una invitación válida', true); return; }
+      cfg.url = inv.url; cfg.token = inv.token;
     }
     cfg.usuario = n;
     guardarCfg();
@@ -865,20 +937,28 @@ function primeraVez(){
       avisar('Todo listo, ' + n);
       saludar();
     }catch(e){
-      b.disabled = false; b.textContent = 'Empezar';
+      b.disabled = false; b.textContent = conectado ? 'Empezar' : 'Conectar';
       avisar(e.message, true);
     }
   };
+
   document.getElementById('telon').classList.add('abierto');
-  setTimeout(() => ficha.querySelector('#pNombre').focus(), 150);
+  setTimeout(() => {
+    const foco = ficha.querySelector(conectado ? '#pNombre' : '#pLink');
+    if(foco) foco.focus();
+  }, 150);
 }
+
+let nombreEmpresa = '';
 
 async function saludar(){
   const sub = document.getElementById('subtitulo');
+  if(!cfg.url){ sub.textContent = 'Sin inventario conectado'; return; }
   try{
     const r = await fetch(cfg.url + '?accion=ping', { redirect: 'follow' });
     const d = await r.json();
-    document.getElementById('tituloEmpresa').textContent = d.empresa || 'Control de stock';
+    nombreEmpresa = d.empresa || '';
+    document.getElementById('tituloEmpresa').textContent = nombreEmpresa || 'Control de stock';
     sub.textContent = cfg.usuario ? 'Conectado · ' + cfg.usuario : 'Conectado';
   }catch(e){
     sub.textContent = 'Sin conexión con la hoja';
@@ -933,13 +1013,25 @@ document.getElementById('btnRefrescar').onclick = async (ev) => {
 };
 
 cargarCfg();
-pintarMovs();
-saludar();
-if(!cfg.usuario || !cfg.token){
-  setTimeout(primeraVez, 400);
-} else {
-  precargar(true);   // el catálogo listo antes del primer escaneo
+
+// ¿Llegó por un link de invitación? Entonces se conecta solo.
+const invitacion = leerInvitacion();
+let reciénInvitado = false;
+if(invitacion){
+  cfg.url = invitacion.url;
+  cfg.token = invitacion.token;
+  guardarCfg();
+  limpiarHash();            // que la llave no quede en la barra ni en el historial
+  reciénInvitado = true;
 }
+
+pintarMovs();
+saludar().then(() => {
+  if(!cfg.usuario || !cfg.token) bienvenida();
+});
+
+if(cfg.token) precargar(true);   // el catálogo listo antes del primer escaneo
+if(reciénInvitado && cfg.usuario) avisar('Celular conectado al inventario');
 
 if('serviceWorker' in navigator){
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

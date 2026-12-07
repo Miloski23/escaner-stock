@@ -422,20 +422,86 @@ function error(mensaje) {
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('⚙ Escáner')
-    .addItem('Preparar esta copia (token nuevo)', 'prepararCopia')
-    .addItem('Ver el token actual', 'verToken')
+    .addItem('Conectar un celular', 'abrirPanel')
+    .addSeparator()
+    .addItem('Preparar esta copia (clave nueva)', 'prepararCopia')
     .addItem('Revisar que todo esté bien', 'revisarHoja')
     .addToUi();
 }
 
-/** Genera un token nuevo. Se usa al copiar la hoja a otro Drive. */
+/* ------------------------------------------------------------
+ *  PANEL DE CONEXIÓN
+ *  Muestra el link de invitación y su código QR. Es lo único
+ *  que el dueño de la hoja necesita abrir.
+ * ------------------------------------------------------------ */
+function abrirPanel() {
+  var html = HtmlService.createHtmlOutputFromFile('Panel')
+    .setWidth(460).setHeight(620);
+  SpreadsheetApp.getUi().showModalDialog(html, 'Conectar un celular');
+}
+
+/** Lo que el panel necesita saber. Lo llama desde el navegador. */
+function datosDelPanel() {
+  var url = '';
+  try { url = ScriptApp.getService().getUrl() || ''; } catch (e) {}
+
+  var token = config('TOKEN');
+  var appUrl = config('APP_URL') || 'https://miloski23.github.io/escaner-stock/';
+  var empresa = config('EMPRESA') || '';
+
+  var invitacion = '';
+  if (url && token) {
+    var paquete = Utilities.base64EncodeWebSafe(
+      JSON.stringify({ u: url, t: token }), Utilities.Charset.UTF_8
+    ).replace(/=+$/, '');
+    invitacion = appUrl.replace(/\/+$/, '/') + '#c=' + paquete;
+  }
+
+  var filas = 0;
+  try { filas = leerTabla(HOJA_PRODUCTOS).filas.length; } catch (e) {}
+
+  return {
+    publicada: !!url,
+    empresa: empresa,
+    invitacion: invitacion,
+    appUrl: appUrl,
+    productos: filas
+  };
+}
+
+/** El panel puede cambiar el nombre de la empresa sin salir de ahí. */
+function guardarEmpresa(nombre) {
+  nombre = String(nombre || '').trim();
+  if (!nombre) return { ok: false, error: 'Escribe un nombre' };
+  escribirConfig('EMPRESA', nombre, 'Nombre que muestra la app en la cabecera');
+  return { ok: true, empresa: nombre };
+}
+
+/** Escribe o actualiza una clave de la pestaña Config. */
+function escribirConfig(clave, valor, descripcion) {
+  var hoja = hojaDe(HOJA_CONFIG);
+  var datos = hoja.getDataRange().getValues();
+  for (var i = 1; i < datos.length; i++) {
+    if (String(datos[i][0]).trim().toUpperCase() === String(clave).toUpperCase()) {
+      hoja.getRange(i + 1, 2).setValue(valor);
+      return;
+    }
+  }
+  hoja.appendRow([clave, valor, descripcion || '']);
+}
+
+/**
+ * Genera una clave nueva. Se usa cuando alguien copia esta hoja
+ * a su propio Drive: así cada copia tiene su propia llave y los
+ * celulares de una no entran a la otra.
+ */
 function prepararCopia() {
   var ui = SpreadsheetApp.getUi();
   var r = ui.alert(
     'Preparar esta copia',
-    'Se va a generar un TOKEN nuevo para esta hoja.\n\n' +
-    'La app que estaba usando el token anterior dejará de funcionar ' +
-    'hasta que le pegues el nuevo.\n\n¿Continuar?',
+    'Se va a generar una clave nueva para esta hoja.\n\n' +
+    'Los celulares que ya estaban conectados dejarán de funcionar ' +
+    'hasta que les pases el nuevo link de invitación.\n\n¿Continuar?',
     ui.ButtonSet.YES_NO
   );
   if (r !== ui.Button.YES) return;
@@ -445,32 +511,14 @@ function prepararCopia() {
   for (var i = 0; i < 28; i++) {
     token += letras.charAt(Math.floor(Math.random() * letras.length));
   }
-
-  var hoja = hojaDe(HOJA_CONFIG);
-  var datos = hoja.getDataRange().getValues();
-  var escrito = false;
-  for (var j = 1; j < datos.length; j++) {
-    if (String(datos[j][0]).trim().toUpperCase() === 'TOKEN') {
-      hoja.getRange(j + 1, 2).setValue(token);
-      escrito = true;
-      break;
-    }
-  }
-  if (!escrito) hoja.appendRow(['TOKEN', token, 'Clave secreta de esta copia']);
+  escribirConfig('TOKEN', token, 'Clave secreta de esta copia. No la compartas fuera del equipo.');
 
   ui.alert(
-    'Token nuevo generado',
-    token + '\n\nPasos que siguen:\n' +
-    '1. Implementar → Nueva implementación → Aplicación web\n' +
-    '2. Ejecutar como: Yo · Acceso: Cualquier usuario\n' +
-    '3. Copiar la URL que termina en /exec\n' +
-    '4. Pegar esa URL y este token en la app',
+    'Clave nueva lista',
+    'Ahora abre "⚙ Escáner → Conectar un celular" para obtener el link de invitación.',
     ui.ButtonSet.OK
   );
-}
-
-function verToken() {
-  SpreadsheetApp.getUi().alert('Token de esta hoja', config('TOKEN') || '(no hay)', SpreadsheetApp.getUi().ButtonSet.OK);
+  abrirPanel();
 }
 
 /** Chequeo rápido de que la hoja está bien armada. */
