@@ -836,7 +836,30 @@ function abrirAjustes(){
       '<div class="campo"><label for="aToken">Clave de acceso</label>' +
       '<input id="aToken" class="num" value="' + escapar(cfg.token) + '" autocomplete="off"></div>' +
     '</div>' +
+    '<button class="cerrar" id="btnSalir" style="color:var(--salida);font-weight:600">Desconectar este celular</button>' +
     '<button class="cerrar" id="btnCerrar">Cerrar</button>';
+
+  /* Deja el celular como recién sacado de la caja. Sirve para
+     mostrar el proceso completo, y para cuando alguien devuelve
+     un equipo de la empresa. */
+  let armado = false;
+  ficha.querySelector('#btnSalir').onclick = (ev) => {
+    if(!armado){
+      armado = true;
+      ev.target.textContent = 'Se borra el nombre y la conexión · toca otra vez';
+      setTimeout(() => {
+        if(!ficha.querySelector('#btnSalir')) return;
+        armado = false;
+        ficha.querySelector('#btnSalir').textContent = 'Desconectar este celular';
+      }, 4000);
+      return;
+    }
+    try{ localStorage.removeItem(LLAVE); }catch(e){}
+    cfg = { url: POR_DEFECTO.url, token: '', usuario: '' };
+    productos = []; movimientos = []; catalogoAl = 0; nombreEmpresa = '';
+    cerrarFicha();
+    location.replace(location.pathname);
+  };
 
   ficha.querySelector('#btnAvanzado').onclick = (ev) => {
     const caja = ficha.querySelector('#avanzado');
