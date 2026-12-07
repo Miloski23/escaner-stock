@@ -7,7 +7,10 @@
  * siempre viajan a la hoja en el momento. El trabajo sin señal es
  * parte de la fase de endurecer, no de este piloto.
  */
-const CACHE = 'stock-app-v1';
+/* Al subir este número, el navegador bota la copia guardada y
+   trae la app de nuevo. Súbelo cada vez que un cambio tenga que
+   llegar sí o sí a celulares que ya la tienen instalada. */
+const CACHE = 'stock-app-v2';
 const BASE = [
   './',
   './index.html',
