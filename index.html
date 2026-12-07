@@ -261,7 +261,10 @@ main{flex:1;padding:14px 18px 22px;overflow-y:auto;-webkit-overflow-scrolling:to
 
     <!-- STOCK -->
     <section class="vista" id="v-stock">
-      <p class="rotulo">Toca un producto para ajustarlo</p>
+      <p class="rotulo" style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+        <span>Toca un producto para ajustarlo · <span id="frescura"></span></span>
+        <button class="icono-btn" id="btnRefrescar">Actualizar</button>
+      </p>
       <table class="tabla">
         <thead><tr><th>Producto</th><th>Stock</th></tr></thead>
         <tbody id="cuerpoStock"></tbody>
@@ -303,9 +306,16 @@ const LLAVE = 'stock-app-v1';
 
 let cfg = { url: POR_DEFECTO.url, token: POR_DEFECTO.token, usuario: '' };
 let productos = [];
+let catalogoAl = 0;     // cuándo se trajo el catálogo (ms)
 let movimientos = [];   // historial local de este celular
 let abierto = null;     // { producto, codigo, delta }
 let ultimoCodigo = { valor: '', cuando: 0 };
+
+/* Apuntamos a celulares de gama media: ahí cada viaje a Google
+   se nota. Por eso el catálogo se trae una vez y se consulta en
+   memoria, y a la red solo se va para escribir. */
+const INTERVALO_LECTURA = 120;   // ms entre revisiones de la imagen
+const CATALOGO_VENCE = 180000;   // 3 min antes de refrescar solo
 
 /* ---------- memoria del dispositivo ---------- */
 function cargarCfg(){
@@ -381,19 +391,33 @@ async function encenderCamara(){
 
     if(detector){
       stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 }, height: { ideal: 720 },
+          frameRate: { ideal: 30 }
+        },
         audio: false
       });
       video.srcObject = stream;
       await video.play();
       pista = stream.getVideoTracks()[0];
+
+      // Enfoque continuo: en gama media es lo que más cuesta.
+      // Si el equipo no lo soporta, sigue igual con el automático.
+      try{
+        const cap = pista.getCapabilities ? pista.getCapabilities() : {};
+        if(cap.focusMode && cap.focusMode.indexOf('continuous') !== -1){
+          await pista.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+        }
+      }catch(e){}
+
       bucle = setInterval(async () => {
         if(video.readyState < 2 || abierto) return;
         try{
           const r = await detector.detect(video);
           if(r && r.length) alLeer(r[0].rawValue);
         }catch(e){}
-      }, 220);
+      }, INTERVALO_LECTURA);
     } else {
       if(typeof ZXing === 'undefined') throw new Error('No se pudo cargar el lector de códigos. Revisa tu conexión y recarga.');
       lectorZX = new ZXing.BrowserMultiFormatReader();
@@ -476,7 +500,43 @@ function alLeer(codigo){
 /* ============================================================
    FLUJO PRINCIPAL
    ============================================================ */
+/* Trae el catálogo completo y lo deja en memoria.
+   Es lo que hace que escanear se sienta instantáneo. */
+async function precargar(silencioso){
+  try{
+    const d = await api({ accion: 'listar' });
+    productos = d.productos || [];
+    catalogoAl = Date.now();
+    document.getElementById('conteoStock').textContent = productos.length ? '(' + productos.length + ')' : '';
+    if(document.getElementById('v-stock').classList.contains('activa')) pintarStock();
+    return true;
+  }catch(e){
+    if(!silencioso) avisar(e.message, true);
+    return false;
+  }
+}
+
+function enCatalogo(codigo){
+  for(let i = 0; i < productos.length; i++){
+    if(String(productos[i].codigo) === String(codigo)) return productos[i];
+  }
+  return null;
+}
+
 async function buscarYAbrir(codigo){
+  const local = enCatalogo(codigo);
+
+  // Si ya lo tenemos en memoria, la ficha sale al instante
+  if(local){
+    abierto = { codigo, producto: local, delta: 0, cargando: false, permitirAlta: true };
+    pintarFicha();
+    document.getElementById('telon').classList.add('abierto');
+    // y de paso refrescamos el catálogo por detrás si está viejo
+    if(Date.now() - catalogoAl > CATALOGO_VENCE) precargar(true);
+    return;
+  }
+
+  // Si no está, recién ahí preguntamos: puede ser un producto nuevo
   abierto = { codigo, producto: null, delta: 0, cargando: true };
   pintarFicha();
   document.getElementById('telon').classList.add('abierto');
@@ -487,6 +547,7 @@ async function buscarYAbrir(codigo){
     abierto.cargando = false;
     abierto.producto = d.encontrado ? d.producto : null;
     abierto.permitirAlta = d.permitirAlta !== false;
+    if(d.encontrado && d.producto){ productos.push(d.producto); }
     pintarFicha();
   }catch(e){
     cerrarFicha();
@@ -599,7 +660,12 @@ async function registrar(tipo, cantidad){
     cerrarFicha();
     avisar((tipo === 'ENTRADA' ? 'Entrada' : 'Salida') + ' de ' + cantidad + ' · quedan ' + d.nuevo);
     pintarMovs();
-    productos = [];   // obliga a recargar el stock la próxima vez
+
+    // Actualizamos el catálogo en memoria con el saldo que devolvió
+    // la hoja, sin tener que pedirlo todo de nuevo
+    const enMem = enCatalogo(p.codigo);
+    if(enMem) enMem.stock = d.nuevo; else productos.push(d.producto);
+    if(document.getElementById('v-stock').classList.contains('activa')) pintarStock();
   }catch(e){
     botones.forEach(b => b.disabled = false);
     avisar(e.message, true);
@@ -630,7 +696,9 @@ async function crearProducto(){
     cerrarFicha();
     avisar(nombre + ' agregado al inventario');
     pintarMovs();
-    productos = [];
+    if(d.producto) productos.push(d.producto);
+    document.getElementById('conteoStock').textContent = '(' + productos.length + ')';
+    if(document.getElementById('v-stock').classList.contains('activa')) pintarStock();
   }catch(e){
     btn.disabled = false; btn.textContent = 'Agregar al inventario';
     avisar(e.message, true);
@@ -644,23 +712,31 @@ async function cargarStock(forzar){
   const cuerpo = document.getElementById('cuerpoStock');
   const estado = document.getElementById('estadoStock');
 
-  if(productos.length && !forzar){ pintarStock(); return; }
+  if(productos.length && !forzar){ pintarStock(); marcarFrescura(); return; }
 
   cuerpo.innerHTML = '';
   estado.innerHTML = '<div class="cargando">Cargando inventario…</div>';
 
-  try{
-    const d = await api({ accion: 'listar' });
-    productos = d.productos || [];
-    estado.innerHTML = '';
-    pintarStock();
-  }catch(e){
-    estado.innerHTML = '';
+  const ok = await precargar(true);
+  estado.innerHTML = '';
+  if(ok){ pintarStock(); marcarFrescura(); }
+  else {
     const v = document.createElement('div');
     v.className = 'vacio';
-    v.textContent = e.message;
+    v.textContent = 'No se pudo traer el inventario. Revisa la señal y vuelve a intentar.';
     estado.appendChild(v);
   }
+}
+
+/* Dice hace cuánto se trajo el catálogo, para que nadie
+   confíe a ciegas en un número que puede estar viejo. */
+function marcarFrescura(){
+  const el = document.getElementById('frescura');
+  if(!el) return;
+  if(!catalogoAl){ el.textContent = ''; return; }
+  const seg = Math.round((Date.now() - catalogoAl) / 1000);
+  el.textContent = seg < 60 ? 'actualizado recién'
+    : 'actualizado hace ' + Math.round(seg / 60) + ' min';
 }
 
 function pintarStock(){
@@ -781,7 +857,10 @@ function primeraVez(){
 
     const b = ev.target; b.disabled = true; b.textContent = 'Comprobando…';
     try{
-      await api({ accion: 'listar' });
+      const d = await api({ accion: 'listar' });
+      productos = d.productos || [];
+      catalogoAl = Date.now();
+      document.getElementById('conteoStock').textContent = productos.length ? '(' + productos.length + ')' : '';
       cerrarFicha();
       avisar('Todo listo, ' + n);
       saludar();
@@ -847,10 +926,20 @@ document.addEventListener('keydown', e => { if(e.key === 'Escape' && abierto) ce
 document.addEventListener('visibilitychange', () => { if(document.hidden) apagarCamara(); });
 
 /* ---------- arranque ---------- */
+document.getElementById('btnRefrescar').onclick = async (ev) => {
+  const b = ev.target; b.disabled = true; b.textContent = 'Actualizando…';
+  await cargarStock(true);
+  b.disabled = false; b.textContent = 'Actualizar';
+};
+
 cargarCfg();
 pintarMovs();
 saludar();
-if(!cfg.usuario || !cfg.token) setTimeout(primeraVez, 400);
+if(!cfg.usuario || !cfg.token){
+  setTimeout(primeraVez, 400);
+} else {
+  precargar(true);   // el catálogo listo antes del primer escaneo
+}
 
 if('serviceWorker' in navigator){
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
