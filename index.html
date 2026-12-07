@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="es-CL">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#1B2A2E">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Stock">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icono-192.png">
+<title>Control de stock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --concreto:#E6E7E3; --carta:#FAFAF8; --tinta:#1B2A2E; --tinta-suave:#5E6B6E;
+  --linea:#C7CAC3; --entrada:#1F6F4A; --salida:#C1482B; --alerta:#B4720E;
+  --visor:#22312F; --visor-luz:#7FD4A8; --ent-texto:#fff;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --concreto:#131718; --carta:#1D2325; --tinta:#E7E9E4; --tinta-suave:#98A4A5;
+    --linea:#333C3E; --entrada:#5FC08D; --salida:#E8846A; --alerta:#E0A93F;
+    --visor:#0C1112; --visor-luz:#7FD4A8; --ent-texto:#0C1112;
+  }
+}
+:root[data-theme="dark"]{
+  --concreto:#131718; --carta:#1D2325; --tinta:#E7E9E4; --tinta-suave:#98A4A5;
+  --linea:#333C3E; --entrada:#5FC08D; --salida:#E8846A; --alerta:#E0A93F;
+  --visor:#0C1112; --visor-luz:#7FD4A8; --ent-texto:#0C1112;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;overscroll-behavior-y:none}
+body{
+  background:var(--concreto); color:var(--tinta);
+  font-family:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  font-size:16px; line-height:1.45; -webkit-font-smoothing:antialiased;
+}
+.mono{font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums}
+
+.marco{
+  max-width:480px; margin:0 auto; min-height:100vh; min-height:100dvh;
+  display:flex; flex-direction:column; background:var(--carta);
+  border-left:1px solid var(--linea); border-right:1px solid var(--linea);
+}
+
+.cabecera{
+  padding:calc(12px + env(safe-area-inset-top)) 18px 11px;
+  border-bottom:1px solid var(--linea);
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+}
+.cabecera h1{font-size:16px;font-weight:600;margin:0;letter-spacing:-0.01em}
+.cabecera p{margin:1px 0 0;font-size:12px;color:var(--tinta-suave)}
+.icono-btn{
+  background:none;border:1px solid var(--linea);color:var(--tinta-suave);
+  border-radius:999px;padding:5px 11px;font-size:12px;cursor:pointer;
+  font-family:inherit;flex-shrink:0;
+}
+
+main{flex:1;padding:14px 18px 22px;overflow-y:auto;-webkit-overflow-scrolling:touch}
+.vista{display:none}
+.vista.activa{display:block}
+
+/* ---------- visor de cámara ---------- */
+.visor{
+  position:relative;background:var(--visor);border-radius:14px;
+  aspect-ratio:3/4;max-height:52vh;overflow:hidden;
+  display:flex;align-items:center;justify-content:center;text-align:center;
+}
+.visor video{
+  position:absolute;inset:0;width:100%;height:100%;
+  object-fit:cover;background:var(--visor);
+}
+.visor-marco{
+  position:absolute;inset:26% 9%;border:2px solid rgba(255,255,255,.26);
+  border-radius:8px;pointer-events:none;
+}
+.visor-marco::before,.visor-marco::after{
+  content:"";position:absolute;width:26px;height:26px;border:3px solid var(--visor-luz);
+}
+.visor-marco::before{top:-3px;left:-3px;border-right:none;border-bottom:none;border-radius:6px 0 0 0}
+.visor-marco::after{bottom:-3px;right:-3px;border-left:none;border-top:none;border-radius:0 0 6px 0}
+.linea-laser{
+  position:absolute;left:11%;right:11%;height:2px;background:var(--visor-luz);
+  box-shadow:0 0 12px var(--visor-luz);top:30%;opacity:0;pointer-events:none;
+}
+.visor.leyendo .linea-laser{animation:barrido .5s ease-in-out;opacity:1}
+@keyframes barrido{0%{top:30%;opacity:.2}50%{top:70%;opacity:1}100%{top:30%;opacity:0}}
+.visor-aviso{
+  color:rgba(255,255,255,.66);font-size:13.5px;padding:0 26px;
+  position:relative;z-index:2;line-height:1.5;
+}
+.visor-aviso button{
+  display:block;margin:14px auto 0;padding:11px 20px;border-radius:10px;
+  border:1px solid rgba(255,255,255,.4);background:rgba(255,255,255,.1);
+  color:#fff;font-family:inherit;font-size:14.5px;font-weight:500;cursor:pointer;
+}
+.barra-visor{
+  position:absolute;right:10px;bottom:10px;z-index:3;display:flex;gap:8px;
+}
+.barra-visor button{
+  width:42px;height:42px;border-radius:999px;border:none;
+  background:rgba(0,0,0,.45);color:#fff;font-size:18px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+}
+.barra-visor button.on{background:var(--visor-luz);color:#0C1112}
+
+.rotulo{font-size:12.5px;color:var(--tinta-suave);margin:18px 0 8px}
+
+.manual{display:flex;gap:8px;margin-top:8px}
+.manual input{
+  flex:1;min-width:0;padding:11px 12px;border:1px solid var(--linea);
+  border-radius:10px;background:transparent;color:var(--tinta);
+  font-family:"IBM Plex Mono",monospace;font-size:15px;
+}
+.manual input:focus{outline:2px solid var(--tinta);outline-offset:-1px}
+.manual button{
+  padding:11px 15px;border:1px solid var(--tinta);background:var(--tinta);
+  color:var(--carta);border-radius:10px;font-family:inherit;font-size:14.5px;
+  font-weight:500;cursor:pointer;flex-shrink:0;
+}
+
+/* ---------- tabla de stock ---------- */
+.tabla{width:100%;border-collapse:collapse;font-size:13.5px}
+.tabla th{
+  text-align:left;font-weight:600;font-size:11.5px;color:var(--tinta-suave);
+  padding:0 0 8px;border-bottom:1px solid var(--linea);
+}
+.tabla th:last-child,.tabla td:last-child{text-align:right}
+.tabla td{padding:11px 0;border-bottom:1px solid var(--linea);vertical-align:top}
+.tabla tr{cursor:pointer}
+.tabla .cod{font-size:11px;color:var(--tinta-suave);display:block;margin-top:2px}
+.cant{font-size:17px;font-weight:600}
+.bajo{color:var(--alerta)}
+.aviso-bajo{display:block;font-size:11px;color:var(--alerta);margin-top:2px;font-weight:500}
+
+/* ---------- movimientos ---------- */
+.mov{display:flex;gap:11px;padding:11px 0;border-bottom:1px solid var(--linea);align-items:flex-start}
+.mov-signo{font-family:"IBM Plex Mono",monospace;font-weight:600;font-size:14px;min-width:36px;padding-top:1px}
+.mov-signo.e{color:var(--entrada)} .mov-signo.s{color:var(--salida)}
+.mov-cuerpo{flex:1;min-width:0}
+.mov-nom{font-size:13.5px;font-weight:500}
+.mov-meta{font-size:11.5px;color:var(--tinta-suave);margin-top:2px}
+.mov-saldo{font-size:12.5px;color:var(--tinta-suave);white-space:nowrap;padding-top:2px}
+
+.vacio{
+  border:1px dashed var(--linea);border-radius:10px;padding:24px 20px;
+  text-align:center;color:var(--tinta-suave);font-size:13.5px;
+}
+.cargando{text-align:center;color:var(--tinta-suave);font-size:13.5px;padding:28px 0}
+
+/* ---------- ficha ---------- */
+.telon{
+  position:fixed;inset:0;background:rgba(10,14,15,.55);
+  display:none;align-items:flex-end;justify-content:center;z-index:50;
+}
+.telon.abierto{display:flex}
+.ficha{
+  background:var(--carta);width:100%;max-width:480px;
+  border-radius:18px 18px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));
+  border-top:1px solid var(--linea);animation:subir .18s ease-out;
+  max-height:92vh;overflow-y:auto;
+}
+@keyframes subir{from{transform:translateY(20px)}to{transform:none}}
+.ficha h2{margin:0;font-size:19px;font-weight:600;line-height:1.25;letter-spacing:-0.01em}
+.ficha .cod-grande{font-size:12.5px;color:var(--tinta-suave);margin-top:4px}
+.stock-actual{display:flex;align-items:baseline;gap:9px;margin:16px 0 4px}
+.stock-actual .n{font-size:42px;font-weight:600;letter-spacing:-0.02em;line-height:1}
+.stock-actual .u{font-size:14px;color:var(--tinta-suave)}
+.delta{font-size:13px;color:var(--tinta-suave);min-height:19px}
+.delta.sube{color:var(--entrada)} .delta.baja{color:var(--salida)}
+
+.pasos{display:flex;align-items:center;gap:12px;margin:16px 0 14px}
+.paso{
+  width:58px;height:58px;border-radius:12px;border:1px solid var(--linea);
+  background:transparent;color:var(--tinta);font-size:27px;line-height:1;
+  cursor:pointer;font-family:inherit;display:flex;align-items:center;justify-content:center;flex-shrink:0;
+}
+.paso:active{background:var(--concreto)}
+.pasos input{
+  flex:1;min-width:0;text-align:center;font-family:"IBM Plex Mono",monospace;
+  font-size:22px;font-weight:500;padding:13px 4px;border:1px solid var(--linea);
+  border-radius:12px;background:transparent;color:var(--tinta);
+}
+.acciones{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.accion{padding:15px 10px;border-radius:11px;border:1px solid;font-family:inherit;font-size:14.5px;font-weight:600;cursor:pointer}
+.accion.ent{background:var(--entrada);border-color:var(--entrada);color:var(--ent-texto)}
+.accion.sal{background:transparent;border-color:var(--salida);color:var(--salida)}
+.accion:disabled{opacity:.35}
+.cerrar{margin-top:10px;width:100%;padding:11px;background:none;border:none;color:var(--tinta-suave);font-family:inherit;font-size:13.5px;cursor:pointer}
+
+.campo{margin-top:13px}
+.campo label{display:block;font-size:12.5px;color:var(--tinta-suave);margin-bottom:5px}
+.campo input{
+  width:100%;padding:12px;border:1px solid var(--linea);border-radius:10px;
+  background:transparent;color:var(--tinta);font-family:inherit;font-size:15.5px;
+}
+.campo input.num{font-family:"IBM Plex Mono",monospace}
+.campo input:focus{outline:2px solid var(--tinta);outline-offset:-1px}
+
+.pestanas{
+  display:flex;border-top:1px solid var(--linea);background:var(--carta);
+  padding-bottom:env(safe-area-inset-bottom);position:sticky;bottom:0;
+}
+.pestana{
+  flex:1;padding:12px 4px 13px;background:none;border:none;color:var(--tinta-suave);
+  font-family:inherit;font-size:13px;cursor:pointer;border-top:2px solid transparent;margin-top:-1px;
+}
+.pestana[aria-selected="true"]{color:var(--tinta);font-weight:600;border-top-color:var(--tinta)}
+.pestana .conteo{font-size:11px;opacity:.7}
+
+.toast{
+  position:fixed;left:50%;transform:translateX(-50%);bottom:84px;z-index:60;
+  background:var(--tinta);color:var(--carta);padding:11px 17px;border-radius:999px;
+  font-size:13.5px;font-weight:500;opacity:0;pointer-events:none;transition:opacity .18s ease;
+  max-width:88vw;text-align:center;
+}
+.toast.visible{opacity:1}
+.toast.malo{background:var(--salida);color:#fff}
+
+@media (prefers-reduced-motion: reduce){*{animation:none !important;transition:none !important}}
+</style>
+</head>
+<body>
+
+<div class="marco">
+  <header class="cabecera">
+    <div>
+      <h1 id="tituloEmpresa">Control de stock</h1>
+      <p id="subtitulo">Conectando…</p>
+    </div>
+    <button class="icono-btn" id="btnAjustes">Ajustes</button>
+  </header>
+
+  <main>
+    <!-- ESCANEAR -->
+    <section class="vista activa" id="v-escanear">
+      <div class="visor" id="visor">
+        <video id="video" playsinline muted autoplay hidden></video>
+        <div class="visor-marco" id="visorMarco" hidden></div>
+        <div class="linea-laser"></div>
+        <div class="visor-aviso" id="visorAviso">
+          Apunta la cámara al código de barras del producto.
+          <button id="btnCamara">Encender cámara</button>
+        </div>
+        <div class="barra-visor" id="barraVisor" hidden>
+          <button id="btnLinterna" title="Linterna">☀</button>
+          <button id="btnApagar" title="Apagar cámara">✕</button>
+        </div>
+      </div>
+
+      <p class="rotulo">O escribe el código a mano</p>
+      <div class="manual">
+        <input id="codManual" inputmode="numeric" placeholder="7801120001013" maxlength="20" aria-label="Código de barras">
+        <button id="btnManual">Buscar</button>
+      </div>
+    </section>
+
+    <!-- STOCK -->
+    <section class="vista" id="v-stock">
+      <p class="rotulo">Toca un producto para ajustarlo</p>
+      <table class="tabla">
+        <thead><tr><th>Producto</th><th>Stock</th></tr></thead>
+        <tbody id="cuerpoStock"></tbody>
+      </table>
+      <div id="estadoStock"></div>
+    </section>
+
+    <!-- MOVIMIENTOS -->
+    <section class="vista" id="v-movs">
+      <p class="rotulo">Movimientos registrados en este celular</p>
+      <div id="listaMovs"></div>
+    </section>
+  </main>
+
+  <nav class="pestanas" role="tablist">
+    <button class="pestana" role="tab" aria-selected="true" data-vista="escanear">Escanear</button>
+    <button class="pestana" role="tab" aria-selected="false" data-vista="stock">Stock <span class="conteo" id="conteoStock"></span></button>
+    <button class="pestana" role="tab" aria-selected="false" data-vista="movs">Movimientos</button>
+  </nav>
+</div>
+
+<div class="telon" id="telon"><div class="ficha" id="ficha" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script>
+/* ============================================================
+   CONFIGURACIÓN
+   La dirección viene puesta de fábrica, pero el TOKEN va vacío
+   a propósito: este repositorio es público y el token es la
+   llave de la hoja. Cada celular lo escribe una vez en Ajustes
+   y queda guardado en ese equipo.
+   ============================================================ */
+const POR_DEFECTO = {
+  url: 'https://script.google.com/macros/s/AKfycbz8nlWuAl-LblGise3ZojPN5ftlkpRJMWi1jtFBqNO6SSCCF1fxLnJhD5zDX5hvOCDH/exec',
+  token: ''
+};
+const LLAVE = 'stock-app-v1';
+
+let cfg = { url: POR_DEFECTO.url, token: POR_DEFECTO.token, usuario: '' };
+let productos = [];
+let movimientos = [];   // historial local de este celular
+let abierto = null;     // { producto, codigo, delta }
+let ultimoCodigo = { valor: '', cuando: 0 };
+
+/* ---------- memoria del dispositivo ---------- */
+function cargarCfg(){
+  try{
+    const d = JSON.parse(localStorage.getItem(LLAVE) || '{}');
+    cfg = {
+      url: d.url || POR_DEFECTO.url,
+      token: typeof d.token === 'string' ? d.token : POR_DEFECTO.token,
+      usuario: d.usuario || ''
+    };
+    movimientos = Array.isArray(d.movimientos) ? d.movimientos : [];
+  }catch(e){ /* sin almacenamiento: seguimos en memoria */ }
+}
+function guardarCfg(){
+  try{
+    localStorage.setItem(LLAVE, JSON.stringify({ ...cfg, movimientos: movimientos.slice(0, 80) }));
+  }catch(e){}
+}
+
+/* ---------- avisos ---------- */
+let tToast;
+function avisar(txt, malo){
+  const t = document.getElementById('toast');
+  t.textContent = txt;
+  t.className = 'toast visible' + (malo ? ' malo' : '');
+  clearTimeout(tToast);
+  tToast = setTimeout(() => t.classList.remove('visible'), 2600);
+}
+
+/* ---------- llamadas a la hoja ---------- */
+async function api(params){
+  if(!cfg.url) throw new Error('Falta configurar la dirección del servidor en Ajustes');
+  const u = new URL(cfg.url);
+  u.searchParams.set('token', cfg.token);
+  for(const k in params){
+    if(params[k] !== undefined && params[k] !== null && params[k] !== '') u.searchParams.set(k, params[k]);
+  }
+  let r;
+  try{
+    r = await fetch(u.toString(), { redirect: 'follow' });
+  }catch(e){
+    throw new Error('Sin conexión. Revisa la señal e intenta de nuevo.');
+  }
+  if(!r.ok) throw new Error('El servidor respondió con error ' + r.status);
+  let d;
+  try{ d = await r.json(); }
+  catch(e){ throw new Error('El servidor devolvió algo inesperado. Revisa la dirección en Ajustes.'); }
+  if(d.ok === false) throw new Error(d.error || 'Error desconocido');
+  return d;
+}
+
+/* ============================================================
+   CÁMARA
+   Usa el lector nativo del navegador cuando existe (Android),
+   y cae a ZXing por WebAssembly cuando no (iPhone).
+   ============================================================ */
+const FORMATOS = ['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf','codabar','qr_code'];
+let stream = null, detector = null, lectorZX = null, bucle = null, pista = null, linterna = false;
+
+async function encenderCamara(){
+  const video = document.getElementById('video');
+  const aviso = document.getElementById('visorAviso');
+
+  try{
+    if('BarcodeDetector' in window){
+      let soportados = [];
+      try{ soportados = await window.BarcodeDetector.getSupportedFormats(); }catch(e){}
+      const usar = FORMATOS.filter(f => soportados.includes(f));
+      if(usar.length){
+        detector = new window.BarcodeDetector({ formats: usar });
+      }
+    }
+
+    if(detector){
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      });
+      video.srcObject = stream;
+      await video.play();
+      pista = stream.getVideoTracks()[0];
+      bucle = setInterval(async () => {
+        if(video.readyState < 2 || abierto) return;
+        try{
+          const r = await detector.detect(video);
+          if(r && r.length) alLeer(r[0].rawValue);
+        }catch(e){}
+      }, 220);
+    } else {
+      if(typeof ZXing === 'undefined') throw new Error('No se pudo cargar el lector de códigos. Revisa tu conexión y recarga.');
+      lectorZX = new ZXing.BrowserMultiFormatReader();
+      await lectorZX.decodeFromConstraints(
+        { video: { facingMode: { ideal: 'environment' } }, audio: false },
+        video,
+        (res) => { if(res && !abierto) alLeer(res.getText()); }
+      );
+      stream = video.srcObject;
+      if(stream) pista = stream.getVideoTracks()[0];
+    }
+
+    video.hidden = false;
+    document.getElementById('visorMarco').hidden = false;
+    document.getElementById('barraVisor').hidden = false;
+    aviso.hidden = true;
+
+  }catch(e){
+    const msg = (e && e.name === 'NotAllowedError')
+      ? 'No diste permiso para usar la cámara. Actívalo en el candado de la barra de direcciones y vuelve a intentar.'
+      : (e && e.name === 'NotFoundError')
+      ? 'Este dispositivo no tiene cámara disponible.'
+      : (e.message || 'No se pudo abrir la cámara.');
+    aviso.innerHTML = '';
+    const p = document.createElement('div'); p.textContent = msg;
+    const b = document.createElement('button'); b.textContent = 'Reintentar';
+    b.onclick = () => { aviso.innerHTML = ''; encenderCamara(); };
+    aviso.append(p, b);
+    aviso.hidden = false;
+  }
+}
+
+function apagarCamara(){
+  if(bucle){ clearInterval(bucle); bucle = null; }
+  if(lectorZX){ try{ lectorZX.reset(); }catch(e){} lectorZX = null; }
+  if(stream){ stream.getTracks().forEach(t => t.stop()); stream = null; }
+  detector = null; pista = null; linterna = false;
+  const video = document.getElementById('video');
+  video.srcObject = null; video.hidden = true;
+  document.getElementById('visorMarco').hidden = true;
+  document.getElementById('barraVisor').hidden = true;
+  const aviso = document.getElementById('visorAviso');
+  aviso.innerHTML = '';
+  const p = document.createElement('div');
+  p.textContent = 'Apunta la cámara al código de barras del producto.';
+  const b = document.createElement('button');
+  b.textContent = 'Encender cámara'; b.onclick = encenderCamara;
+  aviso.append(p, b); aviso.hidden = false;
+  document.getElementById('btnLinterna').classList.remove('on');
+}
+
+async function alternarLinterna(){
+  if(!pista) return;
+  try{
+    linterna = !linterna;
+    await pista.applyConstraints({ advanced: [{ torch: linterna }] });
+    document.getElementById('btnLinterna').classList.toggle('on', linterna);
+  }catch(e){
+    linterna = false;
+    avisar('Este celular no permite encender la linterna desde la app', true);
+  }
+}
+
+/* Se dispara con cada lectura. Evita leer mil veces el mismo código. */
+function alLeer(codigo){
+  codigo = String(codigo || '').trim().replace(/\s+/g, '');
+  if(!codigo) return;
+  const ahora = Date.now();
+  if(codigo === ultimoCodigo.valor && ahora - ultimoCodigo.cuando < 2500) return;
+  ultimoCodigo = { valor: codigo, cuando: ahora };
+
+  const visor = document.getElementById('visor');
+  visor.classList.add('leyendo');
+  setTimeout(() => visor.classList.remove('leyendo'), 500);
+  if(navigator.vibrate) navigator.vibrate(40);
+
+  buscarYAbrir(codigo);
+}
+
+/* ============================================================
+   FLUJO PRINCIPAL
+   ============================================================ */
+async function buscarYAbrir(codigo){
+  abierto = { codigo, producto: null, delta: 0, cargando: true };
+  pintarFicha();
+  document.getElementById('telon').classList.add('abierto');
+
+  try{
+    const d = await api({ accion: 'buscar', codigo });
+    if(!abierto) return;
+    abierto.cargando = false;
+    abierto.producto = d.encontrado ? d.producto : null;
+    abierto.permitirAlta = d.permitirAlta !== false;
+    pintarFicha();
+  }catch(e){
+    cerrarFicha();
+    avisar(e.message, true);
+  }
+}
+
+function cerrarFicha(){
+  abierto = null;
+  document.getElementById('telon').classList.remove('abierto');
+}
+
+function pintarFicha(){
+  const ficha = document.getElementById('ficha');
+
+  if(abierto.cargando){
+    ficha.innerHTML = '<div class="cargando">Buscando <span class="mono">' + escapar(abierto.codigo) + '</span>…</div>';
+    return;
+  }
+
+  /* --- producto no registrado: alta rápida --- */
+  if(!abierto.producto){
+    if(!abierto.permitirAlta){
+      ficha.innerHTML = '<h2>Producto no registrado</h2>' +
+        '<p class="cod-grande mono">' + escapar(abierto.codigo) + '</p>' +
+        '<p class="delta" style="margin-top:14px">La creación de productos está desactivada. Agrégalo primero en la hoja.</p>' +
+        '<button class="cerrar" id="btnCerrar">Cerrar</button>';
+      ficha.querySelector('#btnCerrar').onclick = cerrarFicha;
+      return;
+    }
+    ficha.innerHTML =
+      '<h2>Producto no registrado</h2>' +
+      '<p class="cod-grande mono">' + escapar(abierto.codigo) + '</p>' +
+      '<div class="campo"><label for="nNombre">Nombre del producto</label>' +
+      '<input id="nNombre" placeholder="Ej: Café instantáneo" autocomplete="off"></div>' +
+      '<div class="campo"><label for="nFormato">Formato (opcional)</label>' +
+      '<input id="nFormato" placeholder="Ej: 170 g" autocomplete="off"></div>' +
+      '<div class="campo"><label for="nStock">Stock inicial</label>' +
+      '<input id="nStock" class="num" inputmode="numeric" value="1"></div>' +
+      '<div class="acciones" style="margin-top:18px">' +
+      '<button class="accion ent" id="btnCrear" style="grid-column:1 / -1">Agregar al inventario</button></div>' +
+      '<button class="cerrar" id="btnCerrar">Cancelar</button>';
+    ficha.querySelector('#btnCrear').onclick = crearProducto;
+    ficha.querySelector('#btnCerrar').onclick = cerrarFicha;
+    setTimeout(() => ficha.querySelector('#nNombre').focus(), 80);
+    return;
+  }
+
+  /* --- producto encontrado --- */
+  const p = abierto.producto;
+  const d = abierto.delta;
+  const unidad = p.unidad || 'unidades';
+  const resultante = (p.stock || 0) + d;
+  const textoDelta = d === 0 ? 'Ajusta la cantidad y confirma el movimiento' : 'Quedará en ' + resultante + ' ' + unidad;
+  const claseDelta = d === 0 ? '' : (d > 0 ? 'sube' : 'baja');
+  const bajo = p.minimo > 0 && p.stock < p.minimo;
+
+  ficha.innerHTML =
+    '<h2>' + escapar(p.nombre) + '</h2>' +
+    '<p class="cod-grande"><span class="mono">' + escapar(p.codigo) + '</span>' +
+      (p.formato ? ' · ' + escapar(p.formato) : '') +
+      (p.ubicacion ? ' · ' + escapar(p.ubicacion) : '') + '</p>' +
+    '<div class="stock-actual"><span class="n mono ' + (bajo ? 'bajo' : '') + '">' + p.stock + '</span>' +
+      '<span class="u">' + escapar(unidad) + ' en bodega' + (bajo ? ' · bajo el mínimo de ' + p.minimo : '') + '</span></div>' +
+    '<p class="delta ' + claseDelta + '" id="txtDelta">' + textoDelta + '</p>' +
+    '<div class="pasos">' +
+      '<button class="paso" id="menos" aria-label="Restar uno">−</button>' +
+      '<input id="cantidad" class="mono" inputmode="numeric" value="' + (Math.abs(d) || 1) + '" aria-label="Cantidad">' +
+      '<button class="paso" id="mas" aria-label="Sumar uno">+</button>' +
+    '</div>' +
+    '<div class="acciones">' +
+      '<button class="accion ent" id="btnEnt">Entrada</button>' +
+      '<button class="accion sal" id="btnSal"' + (p.stock === 0 ? ' disabled' : '') + '>Salida</button>' +
+    '</div>' +
+    '<button class="cerrar" id="btnCerrar">Cerrar sin registrar</button>';
+
+  const inp = ficha.querySelector('#cantidad');
+  const leer = () => Math.max(1, parseInt(inp.value, 10) || 1);
+  const refrescar = (signo) => {
+    abierto.delta = signo * leer();
+    const r = (p.stock || 0) + abierto.delta;
+    const e = ficha.querySelector('#txtDelta');
+    e.textContent = 'Quedará en ' + r + ' ' + unidad;
+    e.className = 'delta ' + (abierto.delta > 0 ? 'sube' : 'baja');
+  };
+
+  ficha.querySelector('#menos').onclick = () => { inp.value = Math.max(1, leer() - 1); refrescar(abierto.delta < 0 ? -1 : 1); };
+  ficha.querySelector('#mas').onclick   = () => { inp.value = leer() + 1; refrescar(abierto.delta < 0 ? -1 : 1); };
+  inp.oninput = () => refrescar(abierto.delta < 0 ? -1 : 1);
+  ficha.querySelector('#btnEnt').onclick = () => registrar('ENTRADA', leer());
+  ficha.querySelector('#btnSal').onclick = () => registrar('SALIDA', leer());
+  ficha.querySelector('#btnCerrar').onclick = cerrarFicha;
+}
+
+async function registrar(tipo, cantidad){
+  const p = abierto.producto;
+  const botones = document.querySelectorAll('.accion');
+  botones.forEach(b => b.disabled = true);
+
+  try{
+    const d = await api({
+      accion: 'movimiento', codigo: p.codigo, tipo: tipo,
+      cantidad: cantidad, usuario: cfg.usuario || 'sin identificar'
+    });
+    movimientos.unshift({
+      nombre: p.nombre, codigo: p.codigo, tipo: tipo,
+      cantidad: cantidad, saldo: d.nuevo, cuando: new Date().toISOString()
+    });
+    guardarCfg();
+    cerrarFicha();
+    avisar((tipo === 'ENTRADA' ? 'Entrada' : 'Salida') + ' de ' + cantidad + ' · quedan ' + d.nuevo);
+    pintarMovs();
+    productos = [];   // obliga a recargar el stock la próxima vez
+  }catch(e){
+    botones.forEach(b => b.disabled = false);
+    avisar(e.message, true);
+  }
+}
+
+async function crearProducto(){
+  const ficha = document.getElementById('ficha');
+  const nombre = ficha.querySelector('#nNombre').value.trim();
+  const formato = ficha.querySelector('#nFormato').value.trim();
+  const stock = parseInt(ficha.querySelector('#nStock').value, 10);
+
+  if(!nombre){ avisar('Ponle un nombre al producto', true); ficha.querySelector('#nNombre').focus(); return; }
+
+  const btn = ficha.querySelector('#btnCrear');
+  btn.disabled = true; btn.textContent = 'Agregando…';
+
+  try{
+    const d = await api({
+      accion: 'alta', codigo: abierto.codigo, nombre: nombre, formato: formato,
+      stock: isNaN(stock) ? 0 : stock, usuario: cfg.usuario || 'sin identificar'
+    });
+    movimientos.unshift({
+      nombre: nombre, codigo: abierto.codigo, tipo: 'ALTA',
+      cantidad: d.producto.stock, saldo: d.producto.stock, cuando: new Date().toISOString()
+    });
+    guardarCfg();
+    cerrarFicha();
+    avisar(nombre + ' agregado al inventario');
+    pintarMovs();
+    productos = [];
+  }catch(e){
+    btn.disabled = false; btn.textContent = 'Agregar al inventario';
+    avisar(e.message, true);
+  }
+}
+
+/* ============================================================
+   LISTAS
+   ============================================================ */
+async function cargarStock(forzar){
+  const cuerpo = document.getElementById('cuerpoStock');
+  const estado = document.getElementById('estadoStock');
+
+  if(productos.length && !forzar){ pintarStock(); return; }
+
+  cuerpo.innerHTML = '';
+  estado.innerHTML = '<div class="cargando">Cargando inventario…</div>';
+
+  try{
+    const d = await api({ accion: 'listar' });
+    productos = d.productos || [];
+    estado.innerHTML = '';
+    pintarStock();
+  }catch(e){
+    estado.innerHTML = '';
+    const v = document.createElement('div');
+    v.className = 'vacio';
+    v.textContent = e.message;
+    estado.appendChild(v);
+  }
+}
+
+function pintarStock(){
+  const cuerpo = document.getElementById('cuerpoStock');
+  cuerpo.innerHTML = '';
+  productos.forEach(p => {
+    const bajo = p.minimo > 0 && p.stock < p.minimo;
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td>' + escapar(p.nombre) + (p.formato ? ' · ' + escapar(p.formato) : '') +
+      '<span class="cod mono">' + escapar(p.codigo) + '</span>' +
+      (bajo ? '<span class="aviso-bajo">Bajo el mínimo de ' + p.minimo + '</span>' : '') + '</td>' +
+      '<td><span class="cant mono ' + (bajo ? 'bajo' : '') + '">' + p.stock + '</span></td>';
+    tr.onclick = () => {
+      abierto = { codigo: p.codigo, producto: p, delta: 0, cargando: false, permitirAlta: true };
+      pintarFicha();
+      document.getElementById('telon').classList.add('abierto');
+    };
+    cuerpo.appendChild(tr);
+  });
+  document.getElementById('conteoStock').textContent = productos.length ? '(' + productos.length + ')' : '';
+}
+
+function pintarMovs(){
+  const cont = document.getElementById('listaMovs');
+  if(!movimientos.length){
+    cont.innerHTML = '<div class="vacio">Todavía no registras movimientos desde este celular. El historial completo está en la hoja de cálculo.</div>';
+    return;
+  }
+  cont.innerHTML = '';
+  movimientos.forEach(m => {
+    const f = new Date(m.cuando);
+    const hora = f.toLocaleString('es-CL', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' });
+    const positivo = m.tipo !== 'SALIDA';
+    const div = document.createElement('div');
+    div.className = 'mov';
+    div.innerHTML =
+      '<span class="mov-signo mono ' + (positivo ? 'e' : 's') + '">' + (positivo ? '+' : '−') + m.cantidad + '</span>' +
+      '<div class="mov-cuerpo"><div class="mov-nom">' + escapar(m.nombre) + '</div>' +
+      '<div class="mov-meta mono">' + hora + ' · ' + escapar(m.codigo) + '</div></div>' +
+      '<span class="mov-saldo mono">→ ' + m.saldo + '</span>';
+    cont.appendChild(div);
+  });
+}
+
+/* ============================================================
+   AJUSTES Y ARRANQUE
+   ============================================================ */
+function abrirAjustes(){
+  abierto = { ajustes: true };
+  const ficha = document.getElementById('ficha');
+  ficha.innerHTML =
+    '<h2>Ajustes</h2>' +
+    '<div class="campo"><label for="aUsuario">Tu nombre</label>' +
+    '<input id="aUsuario" placeholder="Ej: Milovan" value="' + escapar(cfg.usuario) + '" autocomplete="off"></div>' +
+    '<div class="campo"><label for="aUrl">Dirección del servidor</label>' +
+    '<input id="aUrl" class="num" value="' + escapar(cfg.url) + '" autocomplete="off"></div>' +
+    '<div class="campo"><label for="aToken">Token</label>' +
+    '<input id="aToken" class="num" value="' + escapar(cfg.token) + '" autocomplete="off"></div>' +
+    '<div class="acciones" style="margin-top:18px">' +
+    '<button class="accion sal" id="aProbar">Probar conexión</button>' +
+    '<button class="accion ent" id="aGuardar">Guardar</button></div>' +
+    '<button class="cerrar" id="btnCerrar">Cerrar</button>';
+
+  ficha.querySelector('#aGuardar').onclick = () => {
+    cfg.usuario = ficha.querySelector('#aUsuario').value.trim();
+    cfg.url = ficha.querySelector('#aUrl').value.trim();
+    cfg.token = ficha.querySelector('#aToken').value.trim();
+    guardarCfg();
+    cerrarFicha();
+    avisar('Ajustes guardados');
+    productos = [];
+    saludar();
+  };
+  ficha.querySelector('#aProbar').onclick = async (ev) => {
+    const b = ev.target; b.disabled = true; b.textContent = 'Probando…';
+    const urlPrueba = ficha.querySelector('#aUrl').value.trim();
+    try{
+      const r = await fetch(urlPrueba + '?accion=ping', { redirect: 'follow' });
+      const d = await r.json();
+      avisar(d.ok ? 'Conexión correcta · ' + (d.empresa || '') : 'Respondió pero con error');
+    }catch(e){
+      avisar('No se pudo conectar con esa dirección', true);
+    }
+    b.disabled = false; b.textContent = 'Probar conexión';
+  };
+  ficha.querySelector('#btnCerrar').onclick = cerrarFicha;
+  document.getElementById('telon').classList.add('abierto');
+}
+
+/* Primera vez en este celular: pide el nombre y, si falta, el token. */
+function primeraVez(){
+  abierto = { ajustes: true };
+  const faltaToken = !cfg.token;
+  const ficha = document.getElementById('ficha');
+  ficha.innerHTML =
+    '<h2>Configura este celular</h2>' +
+    '<p class="cod-grande">Se guarda solo en este equipo. Lo haces una vez.</p>' +
+    '<div class="campo"><label for="pNombre">Tu nombre</label>' +
+    '<input id="pNombre" placeholder="Ej: Milovan" value="' + escapar(cfg.usuario) + '" autocomplete="off"></div>' +
+    (faltaToken
+      ? '<div class="campo"><label for="pToken">Token de acceso</label>' +
+        '<input id="pToken" class="num" placeholder="stk_…" autocomplete="off"></div>'
+      : '') +
+    '<div class="acciones" style="margin-top:18px">' +
+    '<button class="accion ent" id="pListo" style="grid-column:1 / -1">Empezar</button></div>';
+
+  ficha.querySelector('#pListo').onclick = async (ev) => {
+    const n = ficha.querySelector('#pNombre').value.trim();
+    if(!n){ avisar('Escribe tu nombre', true); return; }
+    if(faltaToken){
+      const t = ficha.querySelector('#pToken').value.trim();
+      if(!t){ avisar('Pega el token que te pasaron', true); return; }
+      cfg.token = t;
+    }
+    cfg.usuario = n;
+    guardarCfg();
+
+    const b = ev.target; b.disabled = true; b.textContent = 'Comprobando…';
+    try{
+      await api({ accion: 'listar' });
+      cerrarFicha();
+      avisar('Todo listo, ' + n);
+      saludar();
+    }catch(e){
+      b.disabled = false; b.textContent = 'Empezar';
+      avisar(e.message, true);
+    }
+  };
+  document.getElementById('telon').classList.add('abierto');
+  setTimeout(() => ficha.querySelector('#pNombre').focus(), 150);
+}
+
+async function saludar(){
+  const sub = document.getElementById('subtitulo');
+  try{
+    const r = await fetch(cfg.url + '?accion=ping', { redirect: 'follow' });
+    const d = await r.json();
+    document.getElementById('tituloEmpresa').textContent = d.empresa || 'Control de stock';
+    sub.textContent = cfg.usuario ? 'Conectado · ' + cfg.usuario : 'Conectado';
+  }catch(e){
+    sub.textContent = 'Sin conexión con la hoja';
+  }
+}
+
+function escapar(s){
+  return String(s === undefined || s === null ? '' : s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+
+/* ---------- navegación ---------- */
+document.querySelectorAll('.pestana').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('.pestana').forEach(o => o.setAttribute('aria-selected', String(o === b)));
+    document.querySelectorAll('.vista').forEach(v => v.classList.remove('activa'));
+    document.getElementById('v-' + b.dataset.vista).classList.add('activa');
+    document.querySelector('main').scrollTop = 0;
+    if(b.dataset.vista === 'stock') cargarStock(false);
+    if(b.dataset.vista !== 'escanear') apagarCamara();
+  };
+});
+
+document.getElementById('btnCamara').onclick = encenderCamara;
+document.getElementById('btnApagar').onclick = apagarCamara;
+document.getElementById('btnLinterna').onclick = alternarLinterna;
+document.getElementById('btnAjustes').onclick = abrirAjustes;
+
+document.getElementById('btnManual').onclick = () => {
+  const c = document.getElementById('codManual').value.trim();
+  if(!c){ avisar('Escribe un código', true); return; }
+  document.getElementById('codManual').value = '';
+  document.getElementById('codManual').blur();
+  buscarYAbrir(c);
+};
+document.getElementById('codManual').addEventListener('keydown', e => {
+  if(e.key === 'Enter') document.getElementById('btnManual').click();
+});
+
+document.getElementById('telon').onclick = e => { if(e.target.id === 'telon') cerrarFicha(); };
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && abierto) cerrarFicha(); });
+
+// Apagar la cámara si la app pasa a segundo plano, para no gastar batería
+document.addEventListener('visibilitychange', () => { if(document.hidden) apagarCamara(); });
+
+/* ---------- arranque ---------- */
+cargarCfg();
+pintarMovs();
+saludar();
+if(!cfg.usuario || !cfg.token) setTimeout(primeraVez, 400);
+
+if('serviceWorker' in navigator){
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+}
+</script>
+</body>
+</html>
